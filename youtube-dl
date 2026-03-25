@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Lance l’interface (navigateur + serveur local). Même rôle que bin/youtube-downloader.
+# Résout les symlinks (ex. ~/bin/youtube-dl → ce fichier) pour que ROOT soit le vrai dossier web-downloader.
+set -euo pipefail
+SOURCE="${BASH_SOURCE[0]}"
+while [[ -h "$SOURCE" ]]; do
+  DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+  LINK="$(readlink "$SOURCE")"
+  if [[ "$LINK" == /* ]]; then
+    SOURCE="$LINK"
+  else
+    SOURCE="$DIR/$LINK"
+  fi
+done
+ROOT="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+exec "$ROOT/bin/youtube-downloader" "$@"

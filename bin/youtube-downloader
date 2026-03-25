@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Lance l’app (build client si besoin), ouvre le navigateur, attend la fin du serveur.
+# Usage : ./bin/youtube-downloader   ou   ln -s …/bin/youtube-downloader ~/bin/ytdl-web
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+export YTDL_ALLOW_SHUTDOWN=1
+PORT="${PORT:-8787}"
+export PORT
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "Node.js est requis (https://nodejs.org)." >&2
+  exit 1
+fi
+
+if [[ ! -d server/node_modules ]] || [[ ! -d client/node_modules ]]; then
+  echo "Installation des dépendances npm…"
+  npm run install-all
+fi
+
+if [[ ! -f client/dist/index.html ]]; then
+  echo "Compilation du client (première fois ou dist manquant)…"
+  npm run build --prefix client
+fi
+
+npm start --prefix server &
+SRV_PID=$!
+
+cleanup() {
+  if kill -0 "$SRV_PID" 2>/dev/null; then
+    kill "$SRV_PID" 2>/dev/null || true
+    wait "$SRV_PID" 2>/dev/null || true
+  fi
+}
+trap cleanup INT TERM
+
+for _ in $(seq 1 90); do
+  if curl -sf "http://127.0.0.1:${PORT}/api/server-meta" >/dev/null 2>&1; then
+    break
+  fi
+  if ! kill -0 "$SRV_PID" 2>/dev/null; then
+    echo "Le serveur s’est arrêté avant d’être prêt." >&2
+    exit 1
+  fi
+  sleep 0.15
+done
+
+open "http://127.0.0.1:${PORT}"
+echo "Ouvert dans le navigateur — http://127.0.0.1:${PORT}"
+echo "Arrêt : bouton « Éteindre le serveur » dans la page, ou Ctrl+C ici."
+wait "$SRV_PID"
+trap - INT TERM
+echo "Serveur arrêté."

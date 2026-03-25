@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Installation automatique : npm, build client, commande youtube-dl + PATH.
+# Usage : cd web-downloader && chmod +x install && ./install
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+WEB="$ROOT"
+WRAPPER="$ROOT/youtube-dl"
+LAUNCHER="$ROOT/bin/youtube-downloader"
+MARK_BEGIN="# >>> yt-download-web (install)"
+MARK_END="# <<< yt-download-web"
+
+echo ""
+echo "=== Installation YouTube Downloader (interface locale) ==="
+echo ""
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "Erreur : Node.js est introuvable. Installe Node 18+ : https://nodejs.org" >&2
+  exit 1
+fi
+
+if ! command -v npm >/dev/null 2>&1; then
+  echo "Erreur : npm est introuvable (normalement fourni avec Node.js)." >&2
+  exit 1
+fi
+
+if [[ ! -f "$WEB/package.json" ]]; then
+  echo "Erreur : lance ce script depuis le dossier web-downloader (package.json manquant)." >&2
+  exit 1
+fi
+
+echo "→ Dépendances npm (racine + client + server)…"
+cd "$WEB"
+npm install
+npm run install-all
+
+echo "→ Compilation du client (Vite)…"
+npm run build --prefix client
+
+echo "→ Scripts exécutables…"
+if [[ ! -f "$LAUNCHER" ]]; then
+  echo "Erreur : $LAUNCHER est introuvable." >&2
+  exit 1
+fi
+chmod +x "$LAUNCHER"
+
+echo "→ Lanceur $WRAPPER (résolution symlinks pour ~/bin)…"
+cat > "$WRAPPER" << 'WRAPPEREOF'
+#!/usr/bin/env bash
+# Résout les symlinks (ex. ~/bin/youtube-dl → ce fichier) pour que ROOT soit le vrai dossier web-downloader.
+set -euo pipefail
+SOURCE="${BASH_SOURCE[0]}"
+while [[ -h "$SOURCE" ]]; do
+  DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+  LINK="$(readlink "$SOURCE")"
+  if [[ "$LINK" == /* ]]; then
+    SOURCE="$LINK"
+  else
+    SOURCE="$DIR/$LINK"
+  fi
+done
+ROOT="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+exec "$ROOT/bin/youtube-downloader" "$@"
+WRAPPEREOF
+chmod +x "$WRAPPER"
+
+echo "→ Lien ~/bin/youtube-dl → lanceur du projet…"
+mkdir -p "$HOME/bin"
+ln -sf "$WRAPPER" "$HOME/bin/youtube-dl"
+
+inject_path_block() {
+  local rcfile="$1"
+  if [[ -f "$rcfile" ]] && grep -qF 'yt-download-web' "$rcfile" 2>/dev/null; then
+    echo "→ PATH : bloc déjà présent dans $(basename "$rcfile"), rien à ajouter."
+    return 0
+  fi
+  [[ -f "$rcfile" ]] || touch "$rcfile"
+  {
+    echo ""
+    echo "$MARK_BEGIN"
+    echo 'export PATH="$HOME/bin:$PATH"'
+    echo "$MARK_END"
+  } >> "$rcfile"
+  echo "→ PATH : ~/bin ajouté dans $rcfile"
+}
+
+if [[ -f "$HOME/.zshrc" ]]; then
+  inject_path_block "$HOME/.zshrc"
+elif [[ -f "$HOME/.bashrc" ]]; then
+  inject_path_block "$HOME/.bashrc"
+elif [[ -f "$HOME/.bash_profile" ]]; then
+  inject_path_block "$HOME/.bash_profile"
+else
+  inject_path_block "$HOME/.zshrc"
+fi
+
+echo ""
+echo "=== Terminé ==="
+echo ""
+echo "  1. Recharge la config du shell :   source ~/.zshrc"
+echo "     (ou ferme et rouvre le terminal)"
+echo ""
+echo "  2. Lance l’app :                    youtube-dl"
+echo ""
+echo "Prérequis pour les téléchargements : yt-dlp + ffmpeg (ex. brew install ffmpeg"
+echo "et pip install yt-dlp, ou un venv au-dessus de web-downloader — voir README.md)."
+echo ""
