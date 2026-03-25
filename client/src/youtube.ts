@@ -51,3 +51,42 @@ export function youtubeHqThumbnailUrl(raw: string): string | null {
 export function youtubeMaxResThumbnailUrl(hqUrl: string): string {
   return hqUrl.replace('/hqdefault.jpg', '/maxresdefault.jpg')
 }
+
+const LIST_PAGE_HOSTS = new Set([...ALLOWED_HOSTS, 'music.youtube.com'])
+
+/**
+ * True si l’URL correspond à une playlist ou une page chaîne (onglet vidéos, etc.) —
+ * pas une simple URL de vidéo seule (youtu.be/…, watch?v= sans liste, shorts, embed…).
+ */
+export function youtubeUrlIsListSource(raw: string): boolean {
+  const s = raw.trim()
+  if (!s) return false
+  try {
+    const u = new URL(normalizeForParse(s))
+    const h = u.hostname.replace(/^www\./, '')
+    if (!LIST_PAGE_HOSTS.has(h)) return false
+
+    const listParam = u.searchParams.get('list')
+    if (listParam && listParam.trim().length > 0) return true
+
+    if (h === 'youtu.be') return false
+
+    if (h === 'music.youtube.com') {
+      const p = u.pathname.split('/').filter(Boolean)
+      return p[0] === 'playlist'
+    }
+
+    if (!h.includes('youtube.com')) return false
+
+    const parts = u.pathname.split('/').filter(Boolean)
+    if (parts[0] === 'playlist') return true
+    if (parts[0] === 'channel' && parts[1]) return true
+    if (parts[0] === 'c' && parts[1]) return true
+    if (parts[0] === 'user' && parts[1]) return true
+    if (parts[0]?.startsWith('@')) return true
+
+    return false
+  } catch {
+    return false
+  }
+}

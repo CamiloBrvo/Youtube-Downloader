@@ -4,6 +4,7 @@ import { apiUrl } from './api'
 import {
   youtubeHqThumbnailUrl,
   youtubeMaxResThumbnailUrl,
+  youtubeUrlIsListSource,
   youtubeVideoId,
 } from './youtube'
 import './App.css'
@@ -441,6 +442,15 @@ export default function App() {
   const showIndeterminate =
     phase === 'processing' && downloadProgress < 4 && !displayTitleProcessing
 
+  const showLoadListButton = useMemo(
+    () => youtubeUrlIsListSource(url),
+    [url],
+  )
+
+  useEffect(() => {
+    if (!showLoadListButton) setListError('')
+  }, [showLoadListButton])
+
   return (
     <div className={`app${isHostedDemo ? ' app--with-banner' : ''}`}>
       {isHostedDemo && (
@@ -453,11 +463,20 @@ export default function App() {
       )}
       <main className={`card${phase === 'pick' ? ' card--pick' : ''}`}>
         {phase === 'form' && (
-          <>
+          <div className="phase-panel">
             <h1>Vidéo, playlist ou chaîne YouTube</h1>
             <p className="lead-in">
-              Colle un lien : une vidéo, une playlist, ou une chaîne (onglet Vidéos). Charge la liste
-              pour choisir quoi télécharger, ou passe direct si c’est une seule vidéo.
+              {showLoadListButton ? (
+                <>
+                  Playlist ou chaîne : utilise <strong>Charger la liste</strong> pour tout parcourir,
+                  ou <strong>Télécharger cette vidéo</strong> pour ne prendre que la vidéo de l’URL.
+                </>
+              ) : (
+                <>
+                  Colle un lien de vidéo, choisis MP3 ou MP4. Pour une playlist ou une chaîne, colle
+                  son URL : <strong>Charger la liste</strong> s’affichera alors.
+                </>
+              )}
             </p>
             {(livePreviewUrl || liveTitle) && (
               <div className="preview-above-input">
@@ -514,27 +533,33 @@ export default function App() {
                 </button>
               </div>
             </div>
-            <div className="form-actions">
-              <button
-                type="button"
-                className={`btn-convert btn-convert--secondary${loadingList ? ' btn-convert--busy' : ''}`}
-                onClick={loadPlaylistEntries}
-                disabled={!url.trim() || isHostedDemo || loadingList}
-              >
-                {loadingList ? (
-                  <span className="btn-busy-label">
-                    <span className="btn-busy-spinner" aria-hidden />
-                    Chargement
-                    <span className="btn-busy-dots" aria-hidden>
-                      <span />
-                      <span />
-                      <span />
-                    </span>
-                  </span>
-                ) : (
-                  'Charger la liste'
-                )}
-              </button>
+            <div
+              className={`form-actions${showLoadListButton ? '' : ' form-actions--single'}`}
+            >
+              {showLoadListButton && (
+                <div className="form-actions__list-slot">
+                  <button
+                    type="button"
+                    className={`btn-convert btn-convert--secondary${loadingList ? ' btn-convert--busy' : ''}`}
+                    onClick={loadPlaylistEntries}
+                    disabled={!url.trim() || isHostedDemo || loadingList}
+                  >
+                    {loadingList ? (
+                      <span className="btn-busy-label">
+                        <span className="btn-busy-spinner" aria-hidden />
+                        Chargement
+                        <span className="btn-busy-dots" aria-hidden>
+                          <span />
+                          <span />
+                          <span />
+                        </span>
+                      </span>
+                    ) : (
+                      'Charger la liste'
+                    )}
+                  </button>
+                </div>
+              )}
               <button
                 type="button"
                 className="btn-convert"
@@ -542,18 +567,20 @@ export default function App() {
                 disabled={!url.trim() || isHostedDemo || !youtubeVideoId(url)}
                 title={
                   youtubeVideoId(url)
-                    ? 'Télécharge uniquement cette vidéo (ignore une playlist liée dans la même URL)'
-                    : 'Disponible quand l’URL pointe vers une vidéo précise'
+                    ? showLoadListButton
+                      ? 'Télécharge uniquement la vidéo mise en avant (pas toute la playlist / chaîne)'
+                      : 'Télécharge cette vidéo'
+                    : 'Colle une URL YouTube valide'
                 }
               >
                 Télécharger cette vidéo
               </button>
             </div>
-          </>
+          </div>
         )}
 
         {phase === 'pick' && (
-          <>
+          <div className="phase-panel">
             <h1 className="pick-screen-title">Choisis les vidéos</h1>
             {pickChannel && (
               <div className={`pick-channel-hero${loadingList ? ' pick-channel-hero--loading' : ''}`}>
@@ -668,11 +695,11 @@ export default function App() {
                 Télécharger ({selectedCount})
               </button>
             </div>
-          </>
+          </div>
         )}
 
         {phase === 'processing' && (
-          <>
+          <div className="phase-panel">
             <h1>Colle une URL de vidéo valide</h1>
             {(thumbnailUrl || displayTitleProcessing) && (
               <div className="preview-above-input">
@@ -745,11 +772,11 @@ export default function App() {
                 <span />
               </span>
             </div>
-          </>
+          </div>
         )}
 
         {phase === 'done' && jobId && (
-          <>
+          <div className="phase-panel">
             <h1>Colle une URL de vidéo valide</h1>
             {(thumbnailUrl || title) && (
               <div className="preview-above-input" aria-live="polite">
@@ -794,11 +821,11 @@ export default function App() {
                 Suivant
               </button>
             </div>
-          </>
+          </div>
         )}
 
         {phase === 'error' && (
-          <>
+          <div className="phase-panel">
             <h1>Colle une URL de vidéo valide</h1>
             <div className="status-pill error">{errorMsg}</div>
             <div className="actions-done">
@@ -806,7 +833,7 @@ export default function App() {
                 Réessayer
               </button>
             </div>
-          </>
+          </div>
         )}
 
         {shutdownAvailable && !isHostedDemo && (
