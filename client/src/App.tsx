@@ -73,6 +73,10 @@ export default function App() {
   const [doneIsZip, setDoneIsZip] = useState(false)
   const [doneVideoCount, setDoneVideoCount] = useState(1)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  /** Dernière valeur serveur (yt-dlp) — souvent figée à ~5 % si le parse stderr ne matche pas. */
+  const serverProgressRef = useRef(0)
+  /** Barre affichée : suit le serveur ou monte doucement pour éviter l’effet « bloqué ». */
+  const [smoothProgress, setSmoothProgress] = useState(0)
 
   const stopPoll = useCallback(() => {
     if (pollRef.current) {
@@ -82,6 +86,25 @@ export default function App() {
   }, [])
 
   useEffect(() => () => stopPoll(), [stopPoll])
+
+  /** Progression visuelle : avance lentement si le serveur ne renvoie pas de % fiables. */
+  useEffect(() => {
+    if (phase !== 'processing') return
+    const tick = () => {
+      setSmoothProgress((prev) => {
+        const s = serverProgressRef.current
+        if (s >= 100) return 100
+        if (s > prev + 0.05) return s
+        const ceiling = 93
+        if (prev >= ceiling) return Math.max(prev, s)
+        const bump = Math.max(0.55, (ceiling - prev) * 0.032)
+        return Math.min(ceiling, Math.max(s, prev + bump))
+      })
+    }
+    const id = window.setInterval(tick, 240)
+    tick()
+    return () => window.clearInterval(id)
+  }, [phase])
 
   useEffect(() => {
     if (phase !== 'form' || isHostedDemo) {
@@ -193,6 +216,8 @@ export default function App() {
     setErrorMsg('')
     setThumbnailUrl(null)
     setDownloadProgress(0)
+    setSmoothProgress(0)
+    serverProgressRef.current = 0
     setLiveTitle(null)
     setPickEntries([])
     setSelectedIds({})
@@ -210,17 +235,24 @@ export default function App() {
         const j = await st.json()
         if (j.title) setTitle(j.title)
         if (typeof j.thumbnailUrl === 'string') setThumbnailUrl(j.thumbnailUrl)
-        if (typeof j.progress === 'number') setDownloadProgress(j.progress)
+        if (typeof j.progress === 'number') {
+          serverProgressRef.current = j.progress
+          setDownloadProgress(j.progress)
+        }
         if (j.status === 'done') {
           stopPoll()
           setTitle(j.title || 'Vidéo')
+          serverProgressRef.current = 100
           setDownloadProgress(100)
+          setSmoothProgress(100)
           setDoneIsZip(j.isZip === true)
           setDoneVideoCount(typeof j.videoCount === 'number' ? j.videoCount : 1)
           setPhase('done')
         }
         if (j.status === 'error') {
           stopPoll()
+          setSmoothProgress(0)
+          serverProgressRef.current = 0
           setErrorMsg(j.error || 'Erreur inconnue')
           setPhase('error')
         }
@@ -245,6 +277,8 @@ export default function App() {
           : null,
     )
     setDownloadProgress(0)
+    setSmoothProgress(0)
+    serverProgressRef.current = 0
     try {
       const res = await fetch(apiUrl('/api/jobs'), {
         method: 'POST',
@@ -735,7 +769,7 @@ export default function App() {
               role="progressbar"
               aria-valuemin={showIndeterminate ? undefined : 0}
               aria-valuemax={showIndeterminate ? undefined : 100}
-              aria-valuenow={showIndeterminate ? undefined : downloadProgress}
+              aria-valuenow={showIndeterminate ? undefined : Math.round(smoothProgress)}
               aria-busy={showIndeterminate}
               aria-label="Progression du téléchargement"
             >
@@ -749,14 +783,14 @@ export default function App() {
                   style={
                     showIndeterminate
                       ? undefined
-                      : { width: `${Math.max(0, Math.min(100, downloadProgress))}%` }
+                      : { width: `${Math.max(0, Math.min(100, smoothProgress))}%` }
                   }
                 />
               </div>
               <span className={`progress-label progress-label--active${showIndeterminate ? ' progress-label--pulse' : ''}`}>
                 {showIndeterminate
                   ? 'Préparation…'
-                  : `${Math.round(downloadProgress)} %`}
+                  : `${Math.round(smoothProgress)} %`}
               </span>
             </div>
             <div className="status-pill processing status-pill--busy" style={{ marginTop: '1rem' }}>
